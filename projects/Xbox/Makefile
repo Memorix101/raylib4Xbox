@@ -13,7 +13,7 @@
 #
 #   Output:
 #       bin/libraylib.lib    - raylib static library
-#       bin/libGLESv1_CM.lib - nxdk-gles11 OpenGL 1.1 on NV2A
+#       bin/libGLESv1_CM.lib - nxdk-gles11 (OpenGL ES 1.1 on NV2A) + src/gl11_xbox.c (GL 1.1 layer)
 #
 #**************************************************************************************************
 
@@ -46,7 +46,7 @@ CFLAGS += \
     -I$(RAYLIB_SRC)/external \
     -I$(GLES11_DIR)/include \
     -I$(GLES11_DIR)/lib/xgu \
-    -I$(GLES11_DIR)/lib/cglm/include \
+    -I$(GLES11_DIR)/lib/arena \
     -I$(GLES11_DIR)/lib/stb \
     -I$(GLES11_DIR)/lib/swizzle \
     -std=gnu11 \
@@ -77,12 +77,25 @@ $(RAYLIB_OBJS): CFLAGS += -include $(CURDIR)/include/xbox_compat.h
 # the platform source or its dirent shim changes (Make can't see #include deps).
 $(RAYLIB_SRC)/rcore.obj: $(RAYLIB_SRC)/platforms/rcore_xbox.c $(RAYLIB_SRC)/external/dirent_xbox.h
 
-# --- Pull in nxdk-gles11 build -----------------------------------------------
+# --- nxdk-gles11 (unmodified upstream, lib/nxdk-gles11 submodule) ------------
 
-include $(GLES11_DIR)/config_gl.make
+GLES11_SRCS := \
+    $(wildcard $(GLES11_DIR)/*.c) \
+    $(GLES11_DIR)/lib/swizzle/swizzle.c \
+    $(GLES11_DIR)/lib/arena/arena.c \
+    $(CURDIR)/src/gl11_xbox.c
 
-# gles11 objects also need the compat header excluded — apply only to raylib objs
-$(GLES11_OBJS): CFLAGS += $(GLES11_CFLAGS)
+ifeq ($(wildcard $(GLES11_DIR)/lib/arena/arena.c),)
+$(error nxdk-gles11 not found or incomplete in $(GLES11_DIR): run 'git submodule update --init --recursive' in raylib4Xbox)
+endif
+
+GLES11_OBJS := $(addsuffix .obj, $(basename $(GLES11_SRCS)))
+
+# -I$(GLES11_DIR) gives src/gl11_xbox.c access to gles_private.h
+$(GLES11_OBJS): CFLAGS += -I$(GLES11_DIR)
+
+# Same arena configuration as nxdk-gles11's CMake build
+$(GLES11_DIR)/lib/arena/arena.obj: CFLAGS += -DARENA_DISABLE_VSNPRINTF -DARENA_ALIGNMENT_SIZE=31
 
 # --- Library targets ---------------------------------------------------------
 

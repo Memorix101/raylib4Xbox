@@ -170,10 +170,45 @@ index d1bc18ac..defb8571 100644
  #endif
  
 diff --git a/src/rmodels.c b/src/rmodels.c
-index 9f6a7135..b0a8104b 100644
+index 9f6a7135..39ddcad4 100644
 --- a/src/rmodels.c
 +++ b/src/rmodels.c
-@@ -4483,7 +4483,7 @@ static Model LoadOBJ(const char *fileName)
+@@ -2537,6 +2537,15 @@ void UpdateModelAnimationEx(Model model, ModelAnimation animA, float frameA, Mod
+ // NOTE: Required for CPU skinning, uploads animated vertex buffers to GPU
+ static void UpdateModelAnimationVertexBuffers(Model model)
+ {
++    // Normal matrices (inverse-transpose) only depend on the bone, so compute them once per bone
++    // instead of once per vertex influence, which costs a full matrix inversion each time
++    Matrix *boneNormalMatrices = NULL;
++    if ((model.boneMatrices != NULL) && (model.skeleton.boneCount > 0))
++    {
++        boneNormalMatrices = (Matrix *)RL_MALLOC(model.skeleton.boneCount*sizeof(Matrix));
++        for (int i = 0; i < model.skeleton.boneCount; i++) boneNormalMatrices[i] = MatrixTranspose(MatrixInvert(model.boneMatrices[i]));
++    }
++
+     for (int m = 0; m < model.meshCount; m++)
+     {
+         Mesh mesh = model.meshes[m];
+@@ -2585,7 +2594,8 @@ static void UpdateModelAnimationVertexBuffers(Model model)
+                 if ((mesh.normals != NULL) && (mesh.animNormals != NULL ))
+                 {
+                     animNormal = (Vector3){ mesh.normals[vCounter], mesh.normals[vCounter + 1], mesh.normals[vCounter + 2] };
+-                    animNormal = Vector3Transform(animNormal, MatrixTranspose(MatrixInvert(model.boneMatrices[boneIndex])));
++                    if ((boneNormalMatrices != NULL) && (boneIndex < model.skeleton.boneCount)) animNormal = Vector3Transform(animNormal, boneNormalMatrices[boneIndex]);
++                    else animNormal = Vector3Transform(animNormal, MatrixTranspose(MatrixInvert(model.boneMatrices[boneIndex])));
+                     mesh.animNormals[vCounter] += animNormal.x*boneWeight;
+                     mesh.animNormals[vCounter + 1] += animNormal.y*boneWeight;
+                     mesh.animNormals[vCounter + 2] += animNormal.z*boneWeight;
+@@ -2600,6 +2610,8 @@ static void UpdateModelAnimationVertexBuffers(Model model)
+             if (mesh.normals != NULL) rlUpdateVertexBuffer(mesh.vboId[SHADER_LOC_VERTEX_NORMAL], mesh.animNormals, mesh.vertexCount*3*sizeof(float), 0);
+         }
+     }
++
++    RL_FREE(boneNormalMatrices);
+ }
+ 
+ // Unload animation array data
+@@ -4483,7 +4495,7 @@ static Model LoadOBJ(const char *fileName)
      char currentDir[MAX_FILEPATH_LENGTH] = { 0 };
      strncpy(currentDir, GetWorkingDirectory(), MAX_FILEPATH_LENGTH - 1); // Save current working directory
      const char *workingDir = GetDirectoryPath(fileName); // Switch to OBJ directory for material path correctness
@@ -182,7 +217,7 @@ index 9f6a7135..b0a8104b 100644
      if (CHDIR(workingDir) != 0) TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", workingDir);
  #endif
      unsigned int dataSize = (unsigned int)strlen(fileText);
-@@ -4697,7 +4697,7 @@ static Model LoadOBJ(const char *fileName)
+@@ -4697,7 +4709,7 @@ static Model LoadOBJ(const char *fileName)
      tinyobj_materials_free(objMaterials, objMaterialCount);
  
      // Restore current working directory

@@ -13,7 +13,7 @@
 #**************************************************************************************************
 
 XBE_TITLE   = raylib basic window
-GEN_XISO    = $(XBE_TITLE).iso
+GEN_XISO    = $(lastword $(XBE_TITLE)).iso
 
 NXDK_DIR   ?= $(HOME)/nxdk/nxdk
 RAYLIB_DIR ?= $(HOME)/raylib

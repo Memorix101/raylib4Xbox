@@ -21,11 +21,12 @@ Produces bootable `.iso` images that run in [xemu](https://xemu.app/) and on rea
 | **raylib** | Handles all drawing, audio and input abstraction |
 | **`PLATFORM_XBOX`** (`rcore_xbox.c`) | New platform backend: nxdk-gles11 for display, SDL2 for gamepad input |
 | **`GRAPHICS_API_OPENGL_11`** | raylib's OpenGL 1.1 backend (rlgl), running on real GPU hardware |
-| **[nxdk-gles11](https://github.com/Memorix101/nxdk-gles11)** | OpenGL ES 1.1 + GL 1.1 immediate mode on the NV2A GPU via `pbkit` pushbuffers |
+| **[nxdk-gles11](https://github.com/Ryzee119/nxdk-gles11)** | OpenGL ES 1.1 on the NV2A GPU via `pbkit` pushbuffers (unmodified upstream, as a submodule) |
+| **`gl11_xbox.c`** + `GL/gl.h` | Small desktop GL 1.1 layer on top of nxdk-gles11: `glBegin`/`glEnd` immediate mode, `GL_QUADS`, NPOT texture defaults |
 | **SDL2 (nxdk)** | nxdk's Xbox SDL2 port (controller input only, no video) |
 | **nxdk** | Toolchain and runtime: clang cross-compiler, pdclib, XBE packaging, xiso creation |
 
-raylib's rlgl issues standard OpenGL 1.1 calls; nxdk-gles11 translates them into NV2A pushbuffer commands, so all rendering runs on the Xbox GPU. Each frame, `SwapScreenBuffer()` calls `glFlipNV2A()`, which waits for vblank and flips the hardware framebuffer.
+raylib's rlgl issues standard OpenGL 1.1 calls; nxdk-gles11 and the `gl11_xbox.c` layer translate them into NV2A pushbuffer commands, so all rendering runs on the Xbox GPU. Each frame, `SwapScreenBuffer()` calls `glFlipNV2A()`, which waits for vblank and flips the hardware framebuffer.
 
 ---
 
@@ -60,7 +61,7 @@ git checkout raylib4Consoles_6.0
 
 ### Apply the Xbox patch to raylib core
 
-Two raylib core files need small edits to exclude Win32-only APIs when targeting Xbox:
+A few raylib source files need small edits for Xbox:
 
 ```sh
 git apply /path/to/raylib4Xbox/raylib_xbox.patch
@@ -68,6 +69,7 @@ git apply /path/to/raylib4Xbox/raylib_xbox.patch
 
 What the patch does:
 - **`src/rcore.c`**: adds a `PLATFORM_XBOX` branch in 6 places, includes `rcore_xbox.c`, routes to `dirent_xbox.h`, and disables `GetModuleFileNameA`, `timeBeginPeriod`, and the `Sleep` dllimport declaration
+- **`src/rmodels.c`**: disables the OBJ loader's `chdir()` for Xbox, and speeds up CPU skinning by computing each bone's normal matrix once per frame instead of once per vertex influence (upstream inverts a 4x4 matrix up to four times per vertex, which is far too slow for the Xbox CPU)
 - **`src/raudio.c`**: guards the `#include <objbase.h>` (WASAPI/COM) block with `!defined(PLATFORM_XBOX)` because those headers don't exist in nxdk, and sets the device sample rate to 48 000 Hz (the native AC97 rate, which avoids resampling)
 - **`src/external/miniaudio.h`**: fixes the XAudio (NXDK) backend's device start; upstream starts the AC97 DMA with empty descriptors, which crashes real hardware, so the patch pre-fills all sub-buffers before `XAudioPlay()`
 
@@ -80,13 +82,15 @@ cp src/external/dirent_xbox.h  /path/to/raylib/src/external/
 
 ### Get nxdk-gles11
 
-The GPU renderer lives in the `lib/nxdk-gles11` submodule:
+The GPU renderer is upstream [nxdk-gles11](https://github.com/Ryzee119/nxdk-gles11), pulled in as the `lib/nxdk-gles11` submodule (it has a nested `lib/arena` submodule, so clone recursively):
 
 ```sh
 git clone --recurse-submodules https://github.com/Memorix101/raylib4Xbox.git
 # or, in an existing checkout:
-git submodule update --init
+git submodule sync && git submodule update --init --recursive
 ```
+
+To pick up a newer nxdk-gles11, update the submodule and rebuild: `git submodule update --remote lib/nxdk-gles11`.
 
 ### Copy the build system
 
@@ -114,7 +118,7 @@ export PATH="$NXDK_DIR/bin:$PATH"
 ```sh
 make -C /path/to/raylib/projects/Xbox libraylib
 # Output: projects/Xbox/bin/libraylib.lib     (raylib)
-#         projects/Xbox/bin/libGLESv1_CM.lib  (nxdk-gles11 GPU renderer)
+#         projects/Xbox/bin/libGLESv1_CM.lib  (nxdk-gles11 GPU renderer + gl11_xbox.c)
 ```
 
 ---
@@ -188,7 +192,8 @@ Pass the desired resolution to `InitWindow()`. The backend calls `XVideoSetMode(
 ## Known limitations
 
 - **Audio output is 48 000 Hz stereo**: nxdk's XAudio HAL drives the AC97 codec at s16 stereo 48 000 Hz. raylib mixes in f32 as usual; miniaudio converts to s16 for the hardware. Sources at other sample rates (e.g. 44.1 kHz MP3s) are resampled on the fly.
-- **OpenGL 1.1 fixed-function only**: the NV2A is a fixed-function-era GPU, so raylib features that need shaders (`GRAPHICS_API_OPENGL_33`+) are not available. No mipmaps or FBOs yet (see nxdk-gles11 TODO).
+- **OpenGL 1.1 fixed-function only**: the NV2A is a fixed-function-era GPU, so raylib features that need shaders (`GRAPHICS_API_OPENGL_33`+) are not available. nxdk-gles11 itself supports mipmaps and framebuffer objects (`GL_OES_framebuffer_object`), but rlgl's OpenGL 1.1 backend has no render texture path, so `LoadRenderTexture()` is not available.
+- **NPOT textures clamp**: the NV2A cannot repeat or mipmap non-power-of-two textures. The GL 1.1 layer forces `GL_CLAMP_TO_EDGE` and a non-mipmapped filter on them; use power-of-two sizes for tiling textures.
 - **No keyboard or mouse**: Xbox has no keyboard/mouse support. All input is via gamepad.
 - **File paths must use `D:\`**: resources on the ISO are accessible under `D:\resources\filename`. Use backslash paths or pass the full path when loading assets.
 - **`fopen()` is binary-only**: nxdk's CRT rejects the text mode flag, so `fopen(path, "rt")` returns `NULL` while `"rb"` works. raylib's `LoadFileText()` uses text mode, which silently broke OBJ/MTL loading, so `PLATFORM_XBOX` registers a binary `LoadFileText` callback in `rcore_xbox.c`. Always open files with `"rb"`/`"wb"`.
@@ -201,9 +206,9 @@ Pass the desired resolution to `InitWindow()`. The backend calls `XVideoSetMode(
 
 ```
 raylib4Xbox/
-├── raylib_xbox.patch           # Minimal patch for raylib's rcore.c and raudio.c
+├── raylib_xbox.patch           # Minimal patch for raylib's rcore.c, raudio.c, rmodels.c and miniaudio.h
 ├── lib/
-│   └── nxdk-gles11/            # Submodule: OpenGL 1.1 on the NV2A GPU
+│   └── nxdk-gles11/            # Submodule (upstream): OpenGL ES 1.1 on the NV2A GPU
 ├── src/
 │   ├── platforms/
 │   │   └── rcore_xbox.c        # Xbox platform backend (display, input, timing)
@@ -212,7 +217,11 @@ raylib4Xbox/
 ├── projects/
 │   └── Xbox/
 │       ├── Makefile             # Builds libraylib.lib + libGLESv1_CM.lib via nxdk toolchain
+│       ├── src/
+│       │   └── gl11_xbox.c     # Desktop GL 1.1 layer (immediate mode, NPOT defaults) over nxdk-gles11
 │       └── include/
+│           ├── GL/
+│           │   └── gl.h        # Desktop GL 1.1 header used by rlgl (wraps GLES/gl.h)
 │           ├── xbox_compat.h   # MSVC CRT shims (fopen_s, atof, stricmp, ...)
 │           ├── io.h            # Stub for <io.h> (_access)
 │           ├── stat.h          # Redirect for miniaudio's #include <stat.h>
@@ -235,9 +244,9 @@ nxdk emulates the Windows ABI (i386-pc-win32 clang target) but provides none of 
 
 ### How OpenGL runs on the NV2A
 
-The Xbox's NV2A GPU has a proprietary pushbuffer interface exposed via `pbkit`. It is not OpenGL-compatible at the API level. [nxdk-gles11](https://github.com/Memorix101/nxdk-gles11) bridges that gap by implementing OpenGL ES 1.1 plus the desktop GL 1.1 immediate-mode subset that raylib's rlgl backend needs, translating GL state and draw calls into NV2A pushbuffer commands.
+The Xbox's NV2A GPU has a proprietary pushbuffer interface exposed via `pbkit`. It is not OpenGL-compatible at the API level. [nxdk-gles11](https://github.com/Ryzee119/nxdk-gles11) bridges that gap by implementing OpenGL ES 1.1, translating GL state and draw calls into NV2A pushbuffer commands. raylib's rlgl backend targets desktop GL 1.1, so `projects/Xbox/src/gl11_xbox.c` adds the missing desktop-only pieces on top (`glBegin`/`glEnd`/`glVertex*` written straight into the pushbuffer, `GL_QUADS`, `glOrtho`/`glFrustum`), and `projects/Xbox/include/GL/gl.h` is the header rlgl includes.
 
-Two NV2A quirks the library handles transparently:
+Two NV2A quirks nxdk-gles11 handles transparently:
 - The GPU reads vertex arrays by **physical address**, so client arrays from regular heap memory are staged per draw call into physically contiguous write-combined memory.
 - NPOT textures use unnormalized coordinates; the hardware texture matrix is kept in sync with the bound texture's dimensions.
 
@@ -261,4 +270,4 @@ This applies the force-include only to the six raylib translation units, not to 
 - [raylib4Consoles](https://github.com/raylib4Consoles) for the multi-console raylib fork
 - [nxdk](https://github.com/XboxDev/nxdk) by the XboxDev community
 - [xemu](https://xemu.app/) Original Xbox emulator
-- [nxdk-gles11](https://github.com/Memorix101/nxdk-gles11) forked from [nxdk-gles11 by Ryzee119](https://github.com/Ryzee119/nxdk-gles11)
+- [nxdk-gles11](https://github.com/Ryzee119/nxdk-gles11) by Ryzee119

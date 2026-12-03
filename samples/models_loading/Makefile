@@ -9,7 +9,7 @@
 #**************************************************************************************************
 
 XBE_TITLE   = raylib models loading
-GEN_XISO    = $(XBE_TITLE).iso
+GEN_XISO    = $(lastword $(XBE_TITLE)).iso
 
 NXDK_DIR   ?= $(HOME)/nxdk/nxdk
 RAYLIB_DIR ?= $(HOME)/raylib
