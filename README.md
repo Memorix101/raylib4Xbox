@@ -1,14 +1,21 @@
 # raylib4Xbox
+<img align="left" style="width:260px" src="https://github.com/raysan5/raylib/blob/master/logo/raylib_logo_animation.gif" width="288px">
 
-OpenGL support (OpenGL ES 1.1)
+**raylib is a simple and easy-to-use library to enjoy videogames programming.**
+
+raylib is highly inspired by Borland BGI graphics lib and by XNA framework and it's especially well suited for prototyping, tooling, graphical applications, embedded systems and education.
+
+*NOTE for ADVENTURERS: raylib is a programming library to enjoy videogames programming; no fancy interface, no visual helpers, no debug button... just coding in the most pure spartan-programmers way.*
+
+Ready to learn? Jump to [code examples!](https://www.raylib.com/examples.html)
+
+---
 
 https://github.com/user-attachments/assets/ed6e8d39-9e37-4955-b455-0198676f1c6b
 
-Software Renderer - [rlsw](https://github.com/Memorix101/raylib4Xbox/tree/rlsw)
+https://github.com/user-attachments/assets/e637923d-435d-4a33-8433-34f9c510691b
 
-https://github.com/user-attachments/assets/cbfb2e8a-83b4-4344-a80f-6f06a1b7c860
-
-**[raylib](https://github.com/raysan5/raylib)** running on the **Original Xbox** via [nxdk](https://github.com/XboxDev/nxdk).
+**[raylib](https://github.com/raysan5/raylib)** running on the **Original Xbox** via [nxdk](https://github.com/XboxDev/nxdk) with OpenGL support (OpenGL ES 1.1).
 
 Produces bootable `.iso` images that run in [xemu](https://xemu.app/) and on real hardware.
 
